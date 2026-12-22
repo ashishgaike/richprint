@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RichPrint admin</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#fffbea;color:#1d1600}
+header{background:#FFD400;border-bottom:6px solid #FF8C00;padding:14px 16px;font-weight:800;font-size:1.3rem}
+main{max-width:640px;margin:auto;padding:16px}
+input{box-sizing:border-box;width:100%;padding:12px;margin:4px 0 12px;font:inherit;border:1px solid #997;border-radius:6px}
+button{font:inherit;font-weight:700;padding:10px 14px;margin:4px 6px 4px 0;border:0;border-radius:6px;background:#FFC300;color:#1d1600;cursor:pointer}
+button.main{background:#FF5F00}
+article{background:#fff;border-left:6px solid #FF8C00;padding:12px;margin:12px 0}
+#msg{font-weight:700}
+</style></head><body>
+<header>RichPrint admin</header>
+<main>
+<p id="msg" role="status"></p>
+<form id="login">
+  <label>Email<input name="email" type="email" required></label>
+  <label>Password<input name="password" type="password" required></label>
+  <button class="main">Log in</button>
+</form>
+<section id="panel" hidden>
+  <button id="out">Log out</button>
+  <div id="list"></div>
+  <h2 id="heading">Add a shop</h2>
+  <form id="shop">
+    <label>Shop name<input name="name" required></label>
+    <label>Link name (small letters, numbers, dashes)<input name="slug" pattern="[a-z0-9\-]+" required></label>
+    <label>Area<input name="area" required></label>
+    <label>Address<input name="address" required></label>
+    <label>Phone<input name="phone" type="tel" pattern="[0-9]{10}" required></label>
+    <label>Google map link<input name="map_url" type="url"></label>
+    <label>Opens<input name="opens" type="time" value="08:00" required></label>
+    <label>Closes<input name="closes" type="time" value="22:00" required></label>
+    <button class="main">Save shop</button><button type="reset">Clear</button>
+  </form>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+const say = t => { $("msg").textContent = t; scrollTo(0,0); };
+const form = $("shop");
+let editing = null;
+
+async function show() {
+  const { data: { session } } = await db.auth.getSession();
+  let admin = false;
+  if (session) admin = (await db.rpc("is_admin")).data === true;
+  $("login").hidden = admin; $("panel").hidden = !admin;
+  if (session && !admin) { await db.auth.signOut(); return say("This login is not an admin."); }
+  if (admin) load();
+}
+
+async function load() {
+  const { data, error } = await db.from("shops").select("*").is("removed_at", null).order("name");
+  if (error) return say(error.message);
+  $("list").replaceChildren(...data.map(card));
+}
+
+function card(s) {
+  const el = document.createElement("article");
+  const title = document.createElement("strong");
+  title.textContent = s.name + (s.is_default ? " (default)" : "") + (s.active ? "" : " (disabled)");
+  const info = document.createElement("p");
+  info.textContent = s.area + ", " + s.phone;
+  el.append(title, info);
+  const add = (label, fn) => {
+    const b = document.createElement("button");
+    b.textContent = label; b.onclick = fn; el.append(b);
+  };
+  add("Edit", () => {
+    editing = s.id;
+    for (const f of form.elements) if (f.name) f.value = (s[f.name] ?? "").slice(0, f.type === "time" ? 5 : undefined);
+    $("heading").textContent = "Edit shop"; form.scrollIntoView();
+  });
+  add(s.active ? "Disable" : "Enable", () => change(s, { active: !s.active }));
+  if (!s.is_default) add("Make default", async () => done(await db.rpc("set_default_shop", { shop: s.id }), "Default shop changed."));
+  let sure = false;
+  add("Remove", e => {
+    if (!sure) { sure = true; e.target.textContent = "Tap again to remove"; return; }
+    change(s, { removed_at: new Date().toISOString(), active: false });
+  });
+  return el;
+}
+
+async function change(s, values) {
+  if (s.is_default) return say("Make another shop the default first.");
+  done(await db.from("shops").update(values).eq("id", s.id), "Shop updated.");
+}
+
+function done({ error }, text) {
+  if (error) return say("Not saved: " + error.message);
+  say(text); load();
+}
+
+form.onsubmit = async e => {
+  e.preventDefault();
+  const v = Object.fromEntries(new FormData(form));
+  const res = editing ? await db.from("shops").update(v).eq("id", editing) : await db.from("shops").insert(v);
+  if (!res.error) form.reset();
+  done(res, "Shop saved.");
+};
+form.onreset = () => { editing = null; $("heading").textContent = "Add a shop"; };
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  const { error } = await db.auth.signInWithPassword(Object.fromEntries(new FormData(e.target)));
+  if (error) return say("Login failed: " + error.message);
+  say(""); show();
+};
+$("out").onclick = async () => { await db.auth.signOut(); say("Logged out."); show(); };
+show();
+</script></body></html>
