@@ -58,6 +58,8 @@ function choose(s) {
   const open = s.opens < s.closes ? now >= s.opens && now < s.closes : now >= s.opens || now < s.closes;
   $("hours").textContent = "Daily " + time(s.opens) + " to " + time(s.closes);
   $("note").textContent = open ? "" : "This shop is closed now. It opens at " + time(s.opens) + ".";
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  if (s.holidays.includes(today)) $("note").textContent = "This shop has a holiday today. Your order will be printed later.";
   $("call").textContent = "Call " + s.phone; $("call").href = "tel:" + s.phone;
   $("map").hidden = !/^https?:/.test(s.map_url); $("map").href = s.map_url || "#";
   const p = s.prices;
@@ -67,7 +69,8 @@ function choose(s) {
     ["Micro black & white, per printed side", p.micro_bw],
     ["Micro colour, one side", p.micro_col1], ["Micro colour, both sides", p.micro_col2],
     ["Passport photos, 10 on 4 × 6", p.passport]
-  ].map(([label, price]) => {
+  ].filter(([label]) => s.services.includes(label.startsWith("Passport") ? "passport" : /colour/i.test(label) ? "colour" : "bw"))
+   .map(([label, price]) => {
     const row = document.createElement("tr");
     row.insertCell().textContent = label;
     row.insertCell().textContent = "₹" + price;

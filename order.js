@@ -36,6 +36,10 @@ function total() {
   if (!window.current) return;
   let sum = 0;
   for (const f of files) {
+    const select = f.box.querySelector("[name=service]");
+    for (const op of select.options) op.disabled = op.hidden = !window.current.services.includes(op.value);
+    if (!select.selectedOptions[0] || select.selectedOptions[0].disabled)
+      select.value = [...select.options].find(op => !op.disabled)?.value || "";
     const o = options(f), pass = o.service === "passport";
     f.box.querySelector(".doc").hidden = pass;
     f.box.querySelector(".crop").hidden = !pass;

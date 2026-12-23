@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RichPrint settings and earnings</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#fffbea;color:#1d1600}
+main{max-width:640px;margin:auto;padding:16px}
+label{display:block;margin:8px 0}input,button{font:inherit;padding:10px;border-radius:6px;border:1px solid #997}
+button{border:0;background:#FFC300;font-weight:700;margin:4px}
+table{width:100%;border-collapse:collapse;background:#fff}td,th{padding:8px;border-bottom:1px solid #eda;text-align:left}
+#msg{font-weight:700;color:#a33a00}
+</style></head><body><main>
+<p><a href="shop.html">Shop orders</a> · <a href="admin.html">Admin</a></p>
+<p id="msg" role="status"></p>
+<form id="settings" hidden>
+  <h2>Prices (₹)</h2><div id="prices"></div>
+  <h2>Services</h2>
+  <label><input type="checkbox" value="bw"> Black & White Xerox</label>
+  <label><input type="checkbox" value="colour"> Colour Xerox</label>
+  <label><input type="checkbox" value="passport"> Passport photos</label>
+  <h2>Timings</h2>
+  <label>Opens <input id="opens" type="time" required></label><label>Closes <input id="closes" type="time" required></label>
+  <h2>Holidays</h2>
+  <input id="day" type="date" aria-label="Holiday date"><button type="button" id="addday">Add holiday</button><div id="days"></div>
+  <p><button>Save settings</button></p>
+</form>
+<h2>Orders and earnings</h2>
+<button id="daily">Daily</button><button id="monthly">Monthly</button>
+<table id="report"></table>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+const names = { bw1: "B&W one side", bw2: "B&W both sides", col1: "Colour one side", col2: "Colour both sides",
+  micro_bw: "Micro B&W per side", micro_col1: "Micro colour one side", micro_col2: "Micro colour both sides", passport: "10 passport photos" };
+const boxes = [...document.querySelectorAll("[type=checkbox]")];
+let holidays = [];
+
+function drawDays() {
+  $("days").replaceChildren(...holidays.sort().map(d => Object.assign(document.createElement("button"), {
+    type: "button", textContent: d + " ✕", onclick: () => { holidays = holidays.filter(x => x !== d); drawDays(); }
+  })));
+}
+
+async function report(month) {
+  const { data, error } = await db.rpc("report", { by_month: month });
+  if (error) return $("msg").textContent = error.message;
+  $("report").replaceChildren(...[["Shop", month ? "Month" : "Date", "Orders", "Earned"],
+    ...data.map(r => [r.shop, r.period, r.orders, "₹" + r.earned])].map(cells => {
+      const tr = document.createElement("tr");
+      for (const c of cells) tr.insertCell().textContent = c;
+      return tr;
+    }));
+}
+
+async function start() {
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) return $("msg").textContent = "Log in first using Shop orders or Admin below the top of this page.";
+  report(false);
+  const id = (await db.rpc("my_shop")).data;
+  if (!id) return;
+  const { data: s, error } = await db.from("shops").select("*").eq("id", id).single();
+  if (error) return $("msg").textContent = error.message;
+  $("prices").replaceChildren(...Object.entries(names).map(([key, label]) => {
+    const l = document.createElement("label");
+    const i = Object.assign(document.createElement("input"), { type: "number", min: 0, step: "0.5", required: true, name: key, value: s.prices[key] });
+    l.append(label + " ", i); return l;
+  }));
+  boxes.forEach(b => b.checked = s.services.includes(b.value));
+  $("opens").value = s.opens.slice(0, 5); $("closes").value = s.closes.slice(0, 5);
+  holidays = s.holidays; drawDays(); $("settings").hidden = false;
+}
+
+$("addday").onclick = () => { const d = $("day").value; if (d && !holidays.includes(d)) { holidays.push(d); drawDays(); } };
+$("settings").onsubmit = async e => {
+  e.preventDefault();
+  const p = Object.fromEntries([...$("prices").querySelectorAll("input")].map(i => [i.name, +i.value]));
+  const { error } = await db.rpc("update_my_shop", { p, svc: boxes.filter(b => b.checked).map(b => b.value),
+    o: $("opens").value, c: $("closes").value, hol: holidays });
+  $("msg").textContent = error ? error.message : "Settings saved."; scrollTo(0, 0);
+};
+$("daily").onclick = () => report(false);
+$("monthly").onclick = () => report(true);
+start();
+</script></body></html>
