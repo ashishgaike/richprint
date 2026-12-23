@@ -11,14 +11,23 @@ button{padding:12px;margin-top:8px;border:0;background:#FFC300;color:#1d1600;fon
 #list button{display:block;width:100%;text-align:left;background:#fff;border-left:6px solid #FF8C00}
 #note{font-weight:700;color:#a33a00}
 table{width:100%;border-collapse:collapse;background:#fff}td{padding:10px;border-bottom:1px solid #eda}td+td{text-align:right;font-weight:700}
+select,label{display:block;width:100%}select{padding:12px;font:inherit}label{margin:10px 0}.file{background:#fff;padding:12px;margin:12px 0;overflow-wrap:anywhere}#done{font-weight:700;font-size:1.2rem}
 </style></head><body>
-<header>RichPrint</header>
+<header style="background:#000"><img src="logo.jpg" alt="RichPrint" style="height:64px;max-width:100%"></header>
 <main>
 <p id="note" role="status">Loading shops…</p>
 <section id="shop" hidden>
   <h1 id="name"></h1><p id="address"></p><p id="hours"></p>
   <p><a id="call"></a> <a id="map" target="_blank" rel="noopener">Open map</a></p>
   <button id="change">Change shop</button>
+  <h2>Send your prints</h2>
+  <form id="order">
+    <label>Your name<input id="cname" maxlength="60" required></label>
+    <label>Mobile number<input id="mobile" type="tel" pattern="[6-9][0-9]{9}" maxlength="10" required></label>
+    <label>Add files (PDF, JPG, PNG, max 25 MB each)<input id="pick" type="file" multiple accept=".pdf,.jpg,.jpeg,.png"></label>
+    <div id="files"></div><h3 id="total">Total: ₹0</h3>
+    <button id="send">Place order (Pay at Shop)</button>
+  </form><p id="done" role="status"></p>
   <h2>Price list (A4)</h2><table id="prices"></table>
 </section>
 <section id="picker" hidden>
@@ -26,9 +35,14 @@ table{width:100%;border-collapse:collapse;background:#fff}td{padding:10px;border
   <input id="search" type="search" placeholder="Shop name or area" aria-label="Search shops">
   <div id="list"></div>
 </section>
+<h2>Track your order</h2>
+<form id="track"><label>Order number<input id="tnum" type="number" required></label>
+<label>Mobile number<input id="tmobile" type="tel" required></label><button>Check status</button></form>
+<p id="result" role="status"></p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -36,6 +50,7 @@ let shops = [];
 const time = t => new Date("2000-01-01T" + t).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 
 function choose(s) {
+  window.current = s; setTimeout(() => total());
   $("picker").hidden = true; $("shop").hidden = false;
   $("name").textContent = s.name;
   $("address").textContent = s.address;
@@ -89,4 +104,5 @@ async function start() {
 $("change").onclick = () => pick();
 $("search").oninput = list;
 start();
-</script></body></html>
+</script>
+<script src="order.js"></script></body></html>
