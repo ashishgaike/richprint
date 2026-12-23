@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RichPrint shop</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#fffbea;color:#1d1600}
+header{background:#000;border-bottom:6px solid #FF8C00;padding:10px 16px}img{height:56px;max-width:100%}
+main{max-width:700px;margin:auto;padding:16px}
+input,select,button{box-sizing:border-box;font:inherit;padding:10px;margin:4px 4px 4px 0;border-radius:6px;border:1px solid #997}
+button{border:0;background:#FFC300;font-weight:700;cursor:pointer}
+article{background:#fff;border-left:6px solid #FF8C00;padding:12px;margin:12px 0;overflow-wrap:anywhere}
+#msg{font-weight:700;color:#a33a00}
+</style></head><body>
+<header><img src="logo.jpg" alt="RichPrint shop"></header>
+<main>
+<p id="msg" role="status"></p>
+<form id="login" hidden>
+  <input name="email" type="email" placeholder="Email" required>
+  <input name="password" type="password" placeholder="Password" required>
+  <button>Log in</button>
+</form>
+<section id="panel" hidden>
+  <h2 id="shopname"></h2>
+  <button id="sound">Turn on alert sound</button><button id="out">Log out</button>
+  <div><input id="search" type="search" placeholder="Order number, name or mobile">
+  <select id="filter"><option value="">All</option><option>New</option><option>Printing</option><option>Ready</option><option>Collected</option><option>Cancelled</option></select></div>
+  <div id="list"></div>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+let orders = [], newest = null, audio, timer;
+const node = (tag, text) => Object.assign(document.createElement(tag), { textContent: text || "" });
+const button = (text, fn) => Object.assign(node("button", text), { onclick: fn });
+const when = t => new Date(t).toLocaleString("en-IN");
+
+async function start() {
+  clearInterval(timer);
+  const { data: { session } } = await db.auth.getSession();
+  let id = null;
+  if (session) id = (await db.rpc("my_shop")).data;
+  $("login").hidden = !!id; $("panel").hidden = !id;
+  if (!id) {
+    if (session) { await db.auth.signOut(); $("msg").textContent = "This login is not linked to a shop."; }
+    return;
+  }
+  $("shopname").textContent = (await db.from("shops").select("name").eq("id", id).maybeSingle()).data?.name || "Your shop";
+  await load(); timer = setInterval(load, 15000);
+}
+
+async function load() {
+  const { data, error } = await db.from("orders").select("*, order_files(*)").order("created_at", { ascending: false }).limit(200);
+  if (error) return $("msg").textContent = "Could not refresh: " + error.message;
+  const top = data.length ? data[0].order_no : 0;
+  if (newest !== null && top > newest) {
+    $("msg").textContent = "New order " + top + " received!"; document.title = "(NEW) RichPrint shop"; beep();
+  }
+  newest = top; orders = data; draw();
+}
+
+function beep() {
+  if (!audio) return;
+  const o = audio.createOscillator(); o.connect(audio.destination); o.start(); o.stop(audio.currentTime + 0.6);
+}
+
+async function act(o, status, detail) {
+  if (detail === null) return;
+  const { error } = await db.rpc("set_status", { oid: o.id, new_status: status, detail: detail || "" });
+  $("msg").textContent = error ? error.message : ""; document.title = "RichPrint shop"; load();
+}
+
+async function file(f, save) {
+  const tab = save ? null : open("", "_blank");
+  const { data, error } = await db.storage.from("orders").download(f.path);
+  if (error) { tab?.close(); return $("msg").textContent = "Could not open the file."; }
+  const url = URL.createObjectURL(data);
+  if (tab) tab.location = url;
+  else Object.assign(node("a"), { href: url, download: f.options.service === "passport" ? "passport.jpg" : f.file_name }).click();
+}
+
+function describe(f) {
+  const o = f.options;
+  if (o.service === "passport") return `Passport photos, 10 on 4×6, sets: ${o.copies}`;
+  return `${o.service === "bw" ? "Black & white" : "COLOUR"} · ${o.both ? "both sides" : "one side"} · ${o.nup} per side · copies: ${o.copies} · pages: ${o.range || "all"} (${o.pages})`;
+}
+
+function draw() {
+  const q = $("search").value.trim().toLowerCase(), status = $("filter").value;
+  const shown = orders.filter(o => (!status || o.status === status) && `${o.order_no} ${o.customer_name} ${o.mobile}`.toLowerCase().includes(q));
+  $("list").replaceChildren(...shown.map(o => {
+    const box = node("article");
+    box.append(node("h3", `#${o.order_no} · ${o.status} · ₹${o.total} · ${o.paid_at ? "PAID" : "Not paid"}`),
+      node("p", `${o.customer_name}, ${o.mobile} · ${when(o.created_at)}` + (o.cancel_reason ? " · " + o.cancel_reason : "")));
+    for (const f of o.order_files) {
+      const d = node("div");
+      d.append(node("strong", f.file_name), node("p", describe(f) + (f.options.note ? " · Note: " + f.options.note : "")),
+        button("Open / print", () => file(f)), button("Download", () => file(f, true)));
+      box.append(d, node("hr"));
+    }
+    if (o.status === "Cancelled") return box;
+    if (!o.paid_at) box.append(button("Cash received", () => confirm("Received ₹" + o.total + "?") && act(o, "Paid")));
+    if (o.status === "New") box.append(button("Start printing", () => act(o, "Printing")));
+    if (o.status === "Printing") box.append(button("Ready", () => act(o, "Ready")));
+    if (o.status === "Ready") box.append(button("Collected", () => act(o, "Collected", prompt("Customer's pickup code"))));
+    if (o.status !== "Collected") box.append(button("Cancel", () => act(o, "Cancelled", prompt("Reason for cancelling"))));
+    return box;
+  }));
+  if (!shown.length) $("list").textContent = "No orders.";
+}
+
+$("search").oninput = $("filter").onchange = draw;
+$("sound").onclick = () => { audio = new AudioContext(); beep(); };
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  const { error } = await db.auth.signInWithPassword(Object.fromEntries(new FormData(e.target)));
+  $("msg").textContent = error ? "Login failed: " + error.message : ""; if (!error) start();
+};
+$("out").onclick = async () => { await db.auth.signOut(); location.reload(); };
+start();
+</script></body></html>

@@ -82,6 +82,12 @@ function card(s) {
   add("Copy link", async () => { await navigator.clipboard.writeText(link); say("Link copied."); });
   add("WhatsApp", () => open("https://wa.me/?text=" + encodeURIComponent("Send your prints to " + s.name + ": " + link)));
   add("QR poster", () => open("poster.html?shop=" + s.slug));
+  add("Link staff login", async () => {
+    const mail = prompt("Email of the user you created in Supabase");
+    if (!mail) return;
+    const { error } = await db.rpc("link_staff", { shop: s.id, mail });
+    say(error ? error.message : "Staff login linked to " + s.name);
+  });
   let sure = false;
   add("Remove", e => {
     if (!sure) { sure = true; e.target.textContent = "Tap again to remove"; return; }
