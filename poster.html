@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shop QR poster</title>
+<style>
+body{margin:0;padding:24px;font-family:system-ui,sans-serif;text-align:center;color:#1d1600}
+main{max-width:520px;margin:auto;border:14px solid #FFD400;padding:24px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#qr{width:260px;margin:24px auto}p{font-size:1.2rem;overflow-wrap:anywhere}
+button{font:inherit;font-weight:700;padding:12px 20px;margin-top:16px;border:0;background:#FF5F00}
+@media print{button{display:none}}
+</style></head><body>
+<main><h1 id="name">Loading…</h1><p>Scan to send your prints from your phone</p><div id="qr"></div><p id="link"></p></main>
+<button onclick="print()">Print poster</button>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="config.js"></script>
+<script>
+const slug = new URLSearchParams(location.search).get("shop");
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+db.from("shops").select("name").eq("slug", slug).eq("active", true).maybeSingle().then(({ data }) => {
+  if (!data) return document.getElementById("name").textContent = "Shop not found";
+  const url = location.origin + "/?shop=" + slug;
+  document.getElementById("name").textContent = data.name;
+  document.getElementById("link").textContent = url;
+  new QRCode(document.getElementById("qr"), { text: url, width: 260, height: 260 });
+});
+</script></body></html>

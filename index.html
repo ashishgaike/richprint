@@ -1,4 +1,92 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>RichPrint</title>
-<body style="font-family:system-ui;background:#FFD400;color:#1d1600;padding:2rem">
-<h1>RichPrint</h1><p>Online print orders are coming soon.</p>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#fffbea;color:#1d1600}
+header{background:#FFD400;border-bottom:6px solid #FF8C00;padding:14px 16px;font-weight:800;font-size:1.3rem}
+main{max-width:640px;margin:auto;padding:16px}
+input,button{box-sizing:border-box;font:inherit;border-radius:6px}
+input{width:100%;padding:12px;border:1px solid #997}
+button{padding:12px;margin-top:8px;border:0;background:#FFC300;color:#1d1600;font-weight:700;cursor:pointer}
+#list button{display:block;width:100%;text-align:left;background:#fff;border-left:6px solid #FF8C00}
+#note{font-weight:700;color:#a33a00}
+table{width:100%;border-collapse:collapse;background:#fff}td{padding:10px;border-bottom:1px solid #eda}td+td{text-align:right;font-weight:700}
+</style></head><body>
+<header>RichPrint</header>
+<main>
+<p id="note" role="status">Loading shops…</p>
+<section id="shop" hidden>
+  <h1 id="name"></h1><p id="address"></p><p id="hours"></p>
+  <p><a id="call"></a> <a id="map" target="_blank" rel="noopener">Open map</a></p>
+  <button id="change">Change shop</button>
+  <h2>Price list (A4)</h2><table id="prices"></table>
+</section>
+<section id="picker" hidden>
+  <h2>Choose a shop</h2>
+  <input id="search" type="search" placeholder="Shop name or area" aria-label="Search shops">
+  <div id="list"></div>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+let shops = [];
+const time = t => new Date("2000-01-01T" + t).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+
+function choose(s) {
+  $("picker").hidden = true; $("shop").hidden = false;
+  $("name").textContent = s.name;
+  $("address").textContent = s.address;
+  const now = new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata" });
+  const open = s.opens < s.closes ? now >= s.opens && now < s.closes : now >= s.opens || now < s.closes;
+  $("hours").textContent = "Daily " + time(s.opens) + " to " + time(s.closes);
+  $("note").textContent = open ? "" : "This shop is closed now. It opens at " + time(s.opens) + ".";
+  $("call").textContent = "Call " + s.phone; $("call").href = "tel:" + s.phone;
+  $("map").hidden = !/^https?:/.test(s.map_url); $("map").href = s.map_url || "#";
+  const p = s.prices;
+  $("prices").replaceChildren(...[
+    ["Black & white, one side", p.bw1], ["Black & white, both sides", p.bw2],
+    ["Colour, one side", p.col1], ["Colour, both sides", p.col2],
+    ["Micro black & white, per printed side", p.micro_bw],
+    ["Micro colour, one side", p.micro_col1], ["Micro colour, both sides", p.micro_col2],
+    ["Passport photos, 10 on 4 × 6", p.passport]
+  ].map(([label, price]) => {
+    const row = document.createElement("tr");
+    row.insertCell().textContent = label;
+    row.insertCell().textContent = "₹" + price;
+    return row;
+  }));
+}
+
+function list() {
+  const q = $("search").value.trim().toLowerCase();
+  const found = shops.filter(s => s.active && (s.name + " " + s.area).toLowerCase().includes(q));
+  $("list").replaceChildren(...found.map(s => {
+    const b = document.createElement("button");
+    b.textContent = s.name + ", " + s.area;
+    b.onclick = () => { history.replaceState(null, "", "?shop=" + s.slug); choose(s); };
+    return b;
+  }));
+  if (!found.length) $("list").textContent = "No shop found. Try another name or area.";
+}
+
+function pick(message) {
+  $("shop").hidden = true; $("picker").hidden = false;
+  $("note").textContent = message || ""; list();
+}
+
+async function start() {
+  const { data, error } = await db.from("shops").select("*").order("name");
+  if (error) return $("note").textContent = "Could not load shops. Please refresh the page.";
+  shops = data;
+  const slug = new URLSearchParams(location.search).get("shop");
+  const s = shops.find(x => slug ? x.slug === slug : x.is_default);
+  if (s && s.active) choose(s);
+  else pick(slug ? "That shop is not available. Please choose another." : "");
+}
+$("change").onclick = () => pick();
+$("search").oninput = list;
+start();
+</script></body></html>

@@ -78,6 +78,10 @@ function card(s) {
   });
   add(s.active ? "Disable" : "Enable", () => change(s, { active: !s.active }));
   if (!s.is_default) add("Make default", async () => done(await db.rpc("set_default_shop", { shop: s.id }), "Default shop changed."));
+  const link = location.origin + "/?shop=" + s.slug;
+  add("Copy link", async () => { await navigator.clipboard.writeText(link); say("Link copied."); });
+  add("WhatsApp", () => open("https://wa.me/?text=" + encodeURIComponent("Send your prints to " + s.name + ": " + link)));
+  add("QR poster", () => open("poster.html?shop=" + s.slug));
   let sure = false;
   add("Remove", e => {
     if (!sure) { sure = true; e.target.textContent = "Tap again to remove"; return; }
